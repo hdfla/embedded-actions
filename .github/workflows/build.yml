@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       board:
-        description: 'Board. e.g. "en7523" or "en7523-xxxhhh". Files: config-/feeds-/files-<board>. Toolchain cache shared per family (text before first dash).'
+        description: 'Board/model'
         required: true
         type: string
         default: 'filogic'
