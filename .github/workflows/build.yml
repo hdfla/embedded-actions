@@ -33,12 +33,8 @@ on:
       luci_theme:
         description: 'Default LuCI theme'
         required: true
-        type: choice
+        type: string
         default: 'bootstrap'
-        options:
-          - bootstrap
-          - aurora
-          - argon
       verbosity:
         description: 'Verbose build output (V=s)'
         required: true
