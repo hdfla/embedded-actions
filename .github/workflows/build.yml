@@ -6,22 +6,10 @@ on:
   workflow_dispatch:
     inputs:
       board:
-        description: 'Board (config selection + cache key)'
+        description: 'Board. e.g. "en7523" or "en7523-xxxhhh". Files: config-/feeds-/files-<board>. Toolchain cache shared per family (text before first dash).'
         required: true
-        type: choice
-        default: 'filogic (mt798x)'
-        options:
-          - filogic (mt798x)
-          - ramips (mt7621)
-          - airoha (an75xx)
-          - maple (ipq50xx)
-          - cypress (ipq60xx)
-          - akronite (ipq806x)
-          - hawkeye (ipq807x)
-          - hawkeye-nss (ipq807x-offload)
-          - honeybee (qca953x)
-          - scorpion (qca955x)
-          - dragonfly (qcn550x)
+        type: string
+        default: 'filogic'
       variant:
         description: 'owner/repo [ref]'
         required: true
@@ -80,8 +68,8 @@ jobs:
       - name: Parse inputs
         id: parse
         run: |
-          board='${{ inputs.board }}'
-          echo "board_short=${board%% (*}" >> "$GITHUB_OUTPUT"
+          b='${{ inputs.board }}'
+          echo "family=${b%%-*}" >> "$GITHUB_OUTPUT"
           read -r repo ref <<< '${{ inputs.variant }}'
           echo "repo=$repo" >> "$GITHUB_OUTPUT"
           echo "ref=${ref:-main}" >> "$GITHUB_OUTPUT"
@@ -102,7 +90,7 @@ jobs:
         uses: actions/cache/restore@v5
         id: toolchain_cache
         with:
-          key: openwrt_toolchain_${{ runner.os }}_${{ runner.arch }}_${{ steps.parse.outputs.board_short }}_${{ hashFiles(format('config-{0}', steps.parse.outputs.board_short)) }}
+          key: openwrt_toolchain_${{ runner.os }}_${{ runner.arch }}_${{ steps.parse.outputs.family }}_${{ hashFiles(format('config-{0}', steps.parse.outputs.family)) }}
           path: |
             openwrt/build_dir/host
             openwrt/build_dir/hostpkg
@@ -142,7 +130,7 @@ jobs:
       - name: Apply feeds, packages and files overlay
         run: |
           cd openwrt
-          bs='${{ steps.parse.outputs.board_short }}'
+          bs='${{ inputs.board }}'
 
           [ -f "../feeds-$bs" ] && cp "../feeds-$bs" feeds.conf
 
@@ -172,7 +160,7 @@ jobs:
       - name: Configure build
         run: |
           cd openwrt
-          cp "../config-${{ steps.parse.outputs.board_short }}" .config
+          cp "../config-${{ inputs.board }}" .config
 
           if [ -n "$CUSTOM_KERNEL" ]; then
             sed -i '/^CONFIG_KERNEL_GIT_/d; /^CONFIG_EXTERNAL_KERNEL_TREE=/d; /^CONFIG_DEVEL=/d' .config
@@ -225,7 +213,7 @@ jobs:
       - name: Upload artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: openwrt-${{ steps.parse.outputs.board_short }}
+          name: openwrt-${{ inputs.board }}
           if-no-files-found: warn
           path: ${{ env.ARTIFACTS }}
 
