@@ -98,7 +98,7 @@ jobs:
           sudo apt update
           sudo apt install -y \
             build-essential clang flex bison g++ gawk gettext git \
-            libncurses-dev libssl-dev python3-setuptools rsync swig unzip zlib1g-dev \
+            libncurses-dev libssl-dev llvm python3-setuptools rsync swig unzip zlib1g-dev \
             file wget ccache gcc-multilib g++-multilib
 
       - name: Free disk space on runner
