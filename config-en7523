@@ -252,6 +252,7 @@ CONFIG_SQLITE3_RTREE=y
 CONFIG_TARGET_ALL_PROFILES=y
 
 ### CUSTOM CONFIG ###
+CONFIG_PACKAGE_kmod-mtd-rw=y
 CONFIG_PACKAGE_luci-theme-footstrap=y
 CONFIG_PACKAGE_luci-proto-wireguard=y
 CONFIG_PACKAGE_usteer=n
