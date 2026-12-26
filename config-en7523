@@ -258,5 +258,6 @@ CONFIG_PACKAGE_luci-proto-wireguard=y
 CONFIG_PACKAGE_usteer=n
 CONFIG_PACKAGE_usteer-ng=y
 CONFIG_PACKAGE_luci-app-usteer=y
+CONFIG_PACKAGE_luci-app-smartdns=y
 CONFIG_PACKAGE_luci-app-zapret2=y
 CONFIG_PACKAGE_luci-app-udpxy=y
