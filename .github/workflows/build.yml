@@ -140,8 +140,12 @@ jobs:
             xargs -r -n1 git -C package clone < ../packages
           fi
 
-          for d in "../files-$bs" ../files; do
-            [ -d "$d" ] && { cp -r "$d" files; break; }
+          mkdir -p files
+          for d in ../files "../files-$bs"; do
+            if [ -d "$d" ]; then
+              echo "Applying overlay: $d -> files/"
+              cp -a "$d/." files/
+            fi
           done
 
       - name: Update and install feeds
