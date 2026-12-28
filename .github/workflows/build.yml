@@ -56,8 +56,10 @@ jobs:
   build:
     name: Build OpenWrt
     runs-on: ubuntu-26.04
+    defaults:
+      run:
+        working-directory: ${{ github.workspace }}/openwrt
     env:
-      OPENWRT_DIR: ${{ github.workspace }}/openwrt
       CONFIG_CCACHE_DIR: ${{ github.workspace }}/.ccache
       CONFIG_BUILD_LOG_DIR: ${{ github.workspace }}/logs
       verbose: ${{ inputs.verbose == 'Yes' && 's' || '' }}
@@ -130,7 +132,6 @@ jobs:
 
       - name: Apply feeds, packages and files overlay
         run: |
-          cd openwrt
           bs='${{ inputs.board }}'
 
           [ -f "../feeds-$bs" ] && cp "../feeds-$bs" feeds.conf
@@ -150,26 +151,24 @@ jobs:
 
       - name: Update and install feeds
         run: |
-          cd openwrt
           git config --global url."https://x-access-token:${{ secrets.KNFLPAT }}@github.com/hdfla/embedded-files".insteadOf "https://github.com/hdfla/embedded-files"
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
       - name: Apply personalization
         run: |
-          cd openwrt
           sed -i "s/192.168.[0-9]\{1,3\}.1/${{ inputs.default_ip }}/g" package/base-files/files/bin/config_generate
           sed -i "s/set system.@system\[-1\].hostname='[^']*'/set system.@system[-1].hostname='${{ inputs.hostname }}'/" package/base-files/files/bin/config_generate
           sed -i "s/luci-theme-bootstrap/luci-theme-${{ inputs.luci_theme }}/g" feeds/luci/collections/luci/Makefile
 
       - name: Configure build
         run: |
-          cd openwrt
           cp "../config-${{ inputs.board }}" .config
 
           if [ -n "$CUSTOM_KERNEL" ]; then
             sed -i '/^CONFIG_KERNEL_GIT_/d; /^CONFIG_EXTERNAL_KERNEL_TREE=/d; /^CONFIG_DEVEL=/d' .config
-            printf 'CONFIG_DEVEL=y\nCONFIG_EXTERNAL_KERNEL_TREE="%s/custom_kernel"\n' "${{ github.workspace }}" >> .config
+            # Kernel is cloned relative to the OpenWrt root (cwd), so resolve it here.
+            printf 'CONFIG_DEVEL=y\nCONFIG_EXTERNAL_KERNEL_TREE="%s/custom_kernel"\n' "$(pwd)" >> .config
           fi
 
           make defconfig
@@ -270,11 +269,9 @@ jobs:
 
       - name: Checksum
         run: make checksum
-  
+
       - name: Build firmware
-        run: |
-          cd openwrt
-          make -j$(nproc) V=${{ env.verbose }}
+        run: make -j$(nproc) V=${{ env.verbose }}
 
       - name: Save build cache
         uses: actions/cache/save@v5
