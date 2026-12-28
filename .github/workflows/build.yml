@@ -73,6 +73,7 @@ jobs:
     steps:
       - name: Parse inputs
         id: parse
+        working-directory: ${{ github.workspace }}
         run: |
           b='${{ inputs.board }}'
           echo "family=${b%%-*}" >> "$GITHUB_OUTPUT"
