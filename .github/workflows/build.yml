@@ -9,14 +9,14 @@ on:
         description: 'Board/model'
         required: true
         type: string
-        default: 'filogic'
+        default: ''
       variant:
         description: 'owner/repo [ref]'
         required: true
         type: string
-        default: 'hdfla/openwrt main'
+        default: 'openwrt/openwrt main'
       custom_kernel_repo:
-        description: 'owner/repo [ref]. Empty = stock kernel.'
+        description: 'owner/repo [ref]. Empty = stock'
         required: false
         type: string
         default: ''
@@ -34,8 +34,8 @@ on:
         description: 'Default LuCI theme'
         required: true
         type: string
-        default: 'bootstrap'
-      verbosity:
+        default: 'footstrap'
+      verbose:
         description: 'Verbose build output (V=s)'
         required: true
         type: choice
@@ -43,6 +43,11 @@ on:
         options:
           - 'Yes'
           - 'No'
+      make_jobs:
+        type: string
+        required: false
+        description: Jobs to run in make
+        default: "$(($(nproc)+1))"
 
 permissions:
   contents: write
@@ -53,7 +58,10 @@ jobs:
     runs-on: ubuntu-26.04
     env:
       OPENWRT_DIR: ${{ github.workspace }}/openwrt
-      verbose: ${{ inputs.verbosity == 'Yes' && 's' || '' }}
+      CONFIG_CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CONFIG_BUILD_LOG_DIR: ${{ github.workspace }}/logs
+      verbose: ${{ inputs.verbose == 'Yes' && 's' || '' }}
+      make_jobs: ${{ inputs.make_jobs }}
       CUSTOM_KERNEL: ${{ inputs.custom_kernel_repo }}
       ARTIFACTS: |
         ${{ github.workspace }}/openwrt/bin/targets/*/*/*.bin
@@ -82,17 +90,6 @@ jobs:
           token: ${{ secrets.OWRTPAT }}
           fetch-depth: 1
 
-      - name: Restore toolchain cache
-        uses: actions/cache/restore@v5
-        id: toolchain_cache
-        with:
-          key: openwrt_toolchain_${{ runner.os }}_${{ runner.arch }}_${{ github.repository }}_${{ steps.parse.outputs.family }}_${{ hashFiles(format('config-{0}', steps.parse.outputs.family)) }}
-          path: |
-            openwrt/.ccache
-            openwrt/build_dir
-            openwrt/staging_dir
-            openwrt/bin/packages
-
       - name: Install host dependencies
         run: |
           sudo apt update
@@ -119,6 +116,17 @@ jobs:
           echo "CUSTOM_KERNEL_BRANCH=$(git -C custom_kernel rev-parse --abbrev-ref HEAD)" >> "$GITHUB_ENV"
           echo "CUSTOM_KERNEL_COMMIT=$(git -C custom_kernel rev-parse --short HEAD)" >> "$GITHUB_ENV"
           sed -i -E 's/^(EXTRAVERSION[[:space:]]*=).*/\1/' custom_kernel/Makefile
+
+      - name: Restore toolchain cache
+        uses: actions/cache/restore@v5
+        id: ccache_restore
+        with:
+          key: openwrt_cache_${{ runner.os }}_${{ runner.arch }}_${{ github.repository }}_${{ steps.parse.outputs.family }}
+          path: |
+            openwrt/.ccache
+            openwrt/build_dir
+            openwrt/staging_dir
+            openwrt/bin/packages
 
       - name: Apply feeds, packages and files overlay
         run: |
@@ -168,12 +176,103 @@ jobs:
             exit 1
           fi
 
+      - name: Download dependencies
+        run: make -j${{env.make_jobs}} download V=${{ env.verbose }}
+          CONFIG_CCACHE_DIR="$CONFIG_CCACHE_DIR"
+          CONFIG_BUILD_LOG_DIR="$CONFIG_BUILD_LOG_DIR"
+
+      - name: Package cleanup
+        if: steps.ccache_restore.outputs.cache-hit != 'true'
+        run: make -j${{env.make_jobs}} package/cleanup V=${{ env.verbose }}
+          CONFIG_CCACHE_DIR="$CONFIG_CCACHE_DIR"
+          CONFIG_BUILD_LOG_DIR="$CONFIG_BUILD_LOG_DIR"
+
+      - name: Tools compile
+        if: steps.ccache_restore.outputs.cache-hit != 'true'
+        run: make -j${{env.make_jobs}} tools/compile V=${{ env.verbose }}
+          CONFIG_CCACHE_DIR="$CONFIG_CCACHE_DIR"
+          CONFIG_BUILD_LOG_DIR="$CONFIG_BUILD_LOG_DIR"
+
+      - name: Toolchain compile
+        if: steps.ccache_restore.outputs.cache-hit != 'true'
+        run: make -j${{env.make_jobs}} toolchain/compile V=${{ env.verbose }}
+          CONFIG_CCACHE_DIR="$CONFIG_CCACHE_DIR"
+          CONFIG_BUILD_LOG_DIR="$CONFIG_BUILD_LOG_DIR"
+
+      - name: Toolchain install
+        if: steps.ccache_restore.outputs.cache-hit != 'true'
+        run: make -j${{env.make_jobs}} toolchain/install V=${{ env.verbose }}
+          CONFIG_CCACHE_DIR="$CONFIG_CCACHE_DIR"
+          CONFIG_BUILD_LOG_DIR="$CONFIG_BUILD_LOG_DIR"
+
+      - name: Verify toolchain
+        run: |
+          set -euo pipefail
+
+          compiler=""
+          for candidate in staging_dir/toolchain-*/bin/*-gcc; do
+            if [[ -x "$candidate" ]]; then
+              compiler="$candidate"
+              break
+            fi
+          done
+
+          if [[ -z "$compiler" ]]; then
+            echo "No compiler found, toolchain may not have been built correctly."
+
+            make -j${{ env.make_jobs }} toolchain/compile V=${{ env.verbose }} CONFIG_CCACHE_DIR="$CONFIG_CCACHE_DIR" CONFIG_BUILD_LOG_DIR="$CONFIG_BUILD_LOG_DIR"
+            make -j${{ env.make_jobs }} toolchain/install V=${{ env.verbose }} CONFIG_CCACHE_DIR="$CONFIG_CCACHE_DIR" CONFIG_BUILD_LOG_DIR="$CONFIG_BUILD_LOG_DIR"
+            exit 0
+          fi
+
+          echo "Compiler: $compiler"
+          "$compiler" -dumpmachine
+
+          tmpdir="$(mktemp -d)"
+          trap 'rm -rf "$tmpdir"' EXIT
+
+          printf 'int main(void) { return 0; }\n' > "$tmpdir/probe.c"
+          "$compiler" "$tmpdir/probe.c" -o "$tmpdir/probe"
+          file "$tmpdir/probe"
+
+      - name: Target compiler
+        run: make -j${{env.make_jobs}} target/compile V=${{ env.verbose }}
+          CONFIG_CCACHE_DIR="$CONFIG_CCACHE_DIR"
+          CONFIG_BUILD_LOG_DIR="$CONFIG_BUILD_LOG_DIR"
+
+      - name: Build info
+        run: make -j${{env.make_jobs}} buildinfo
+
+      - name: Package compile
+        run: make -j${{env.make_jobs}} package/compile V=${{ env.verbose }}
+          CONFIG_CCACHE_DIR="$CONFIG_CCACHE_DIR"
+          CONFIG_BUILD_LOG_DIR="$CONFIG_BUILD_LOG_DIR"
+
+      - name: Package install
+        run: make -j${{env.make_jobs}} package/install V=${{ env.verbose }}
+          CONFIG_CCACHE_DIR="$CONFIG_CCACHE_DIR"
+          CONFIG_BUILD_LOG_DIR="$CONFIG_BUILD_LOG_DIR"
+
+      - name: Target install
+        run: make -j${{env.make_jobs}} target/install V=${{ env.verbose }}
+          CONFIG_CCACHE_DIR="$CONFIG_CCACHE_DIR"
+          CONFIG_BUILD_LOG_DIR="$CONFIG_BUILD_LOG_DIR"
+
+      - name: Package index
+        run: make -j${{env.make_jobs}} package/index
+
+      - name: JSON overview image
+        run: make json_overview_image_info
+
+      - name: Checksum
+        run: make checksum
+  
       - name: Build firmware
         run: |
           cd openwrt
           make -j$(nproc) V=${{ env.verbose }}
 
-      - name: Save toolchain cache
+      - name: Save build cache
         uses: actions/cache/save@v5
         if: always()
         with:
