@@ -280,7 +280,7 @@ jobs:
         uses: actions/cache/save@v5
         if: always()
         with:
-          key: ${{ steps.toolchain_cache.outputs.cache-primary-key }}
+          key: ${{ steps.ccache_restore.outputs.cache-primary-key }}
           path: |
             openwrt/.ccache
             openwrt/build_dir
